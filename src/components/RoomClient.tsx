@@ -32,6 +32,7 @@ export default function RoomClient({ roomId, inviteToken, user }: { roomId: stri
   const [deletePending, setDeletePending] = useState(false);
   const celebratedRef = useRef(false);
   const audioCtxRef = useRef<AudioContext | null>(null);
+  const pendingMoveRef = useRef(false);
 
   const myMember = room?.members?.find((m: any) => m.userId === user.id);
   const myTeam: Team | null = myMember ? myMember.team : null;
@@ -120,25 +121,59 @@ export default function RoomClient({ roomId, inviteToken, user }: { roomId: stri
   }
 
   async function handleCellClick(row: number, col: number) {
+    if (pendingMoveRef.current) return;
     if (!myMember) { setToast("Join a team first"); return; }
     if (!room) return;
     if (room.status !== "ACTIVE") { setToast("This room is inactive"); return; }
     if (room.gameOver) { setToast("This round is over — clear the board to replay"); return; }
     if (myTeam !== room.currentTurn) { setToast(`Not your turn — Team ${room.currentTurn} plays now`); return; }
+
     const key = `${row},${col}`;
     if (moves.has(key)) { setToast("That spot is already taken"); return; }
 
-    const prevMoves = moves, prevRoom = room, nextTurn = myTeam === "X" ? "O" : "X";
-    setMoves((prev) => { const n = new Map(prev); n.set(key, myTeam as Mark); return n; });
-    setRoom((prev: any) => prev ? { ...prev, currentTurn: nextTurn, turnStartedAt: new Date().toISOString() } : prev);
-    playTick();
+    // Do not optimistically flip the turn anymore. The server is authoritative
+    // and another member of the same team may have moved at almost the same
+    // time. Optimistic state could make the screen disagree with the database
+    // and cause confusing 409 conflicts on the next tap.
+    pendingMoveRef.current = true;
+    try {
+      const res = await fetch(`/api/rooms/${roomId}/move`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ row, col })
+      });
+      const d = await res.json().catch(() => ({}));
 
-    const res = await fetch(`/api/rooms/${roomId}/move`, {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ row, col })
-    });
-    if (!res.ok) {
-      setMoves(prevMoves); setRoom(prevRoom);
-      const d = await res.json(); setToast(d.error || "Move failed");
+      if (!res.ok) {
+        setToast(d.error || "Move failed");
+        // Reconcile immediately after a conflict, timeout, or stale client state.
+        await load();
+        return;
+      }
+
+      setMoves((prev) => {
+        const next = new Map(prev);
+        next.set(key, d.move.team as Mark);
+        return next;
+      });
+      setRoom((prev: any) =>
+        prev
+          ? {
+              ...prev,
+              currentTurn: d.currentTurn,
+              gameOver: d.gameOver,
+              winnerTeam: d.winnerTeam,
+              winLine: d.winLine,
+              turnStartedAt: d.turnStartedAt
+            }
+          : prev
+      );
+      playTick();
+    } catch {
+      setToast("Network error — syncing the board");
+      await load();
+    } finally {
+      pendingMoveRef.current = false;
     }
   }
 
@@ -211,7 +246,7 @@ export default function RoomClient({ roomId, inviteToken, user }: { roomId: stri
     : [{ label: "↔️ Resize board", onClick: () => setShowResize(true) }];
 
   return (
-    <div className="h-dvh flex flex-col bg-[#111] overflow-hidden">
+    <div className="h-[100dvh] min-h-[100svh] flex flex-col bg-[#111] overflow-hidden">
       <Toast
         message={deletePending ? "Delete this room permanently? This cannot be undone." : toast}
         onClose={() => deletePending ? setDeletePending(false) : setToast("")}
@@ -232,13 +267,13 @@ export default function RoomClient({ roomId, inviteToken, user }: { roomId: stri
         } : undefined}
       />
 
-      <header className="flex items-center justify-between gap-2 px-3 py-2 border-b border-neutral-900 shrink-0">
+      <header className="safe-top flex min-h-12 items-center justify-between gap-2 border-b border-neutral-900 bg-[#111] px-3 py-2 shrink-0">
         <Link href="/home" className="text-neutral-400 text-sm shrink-0">←</Link>
         <h1 className="font-extrabold text-sm truncate flex-1 text-center">{room.name}</h1>
         <div className="flex items-center gap-1 shrink-0"><InvitePanel roomId={roomId} /><DropdownMenu items={creatorMenuItems} /></div>
       </header>
 
-      <div className="pointer-events-none absolute left-1/2 top-12 z-30 -translate-x-1/2">
+      <div className="pointer-events-none absolute left-1/2 top-[3.25rem] z-30 w-[calc(100vw-0.75rem)] max-w-[calc(100vw-0.75rem)] -translate-x-1/2 sm:top-12">
         <div className="pointer-events-auto flex items-center gap-2 rounded-full border border-neutral-800 bg-neutral-950/90 px-2 py-1 shadow-xl backdrop-blur">
           <CompactTeamBadge team="X" members={xMembers} isActive={room.currentTurn === "X" && !room.gameOver} myTeam={myTeam} onJoin={() => handleJoin("X")} onSwap={() => handleSwap("X")} />
           <div className="flex min-w-12 flex-col items-center justify-center gap-0.5 leading-none">
@@ -251,7 +286,7 @@ export default function RoomClient({ roomId, inviteToken, user }: { roomId: stri
       </div>
 
       {room.gameOver && (
-        <div className="pointer-events-none absolute left-1/2 top-[5.4rem] z-20 -translate-x-1/2 whitespace-nowrap rounded-full bg-neutral-950/90 px-3 py-1 font-hand text-base text-tagyellow shadow-lg">
+        <div className="pointer-events-none absolute left-1/2 top-[5.5rem] z-20 max-w-[calc(100vw-1rem)] -translate-x-1/2 whitespace-nowrap rounded-full bg-neutral-950/90 px-3 py-1 font-hand text-base text-tagyellow shadow-lg">
           {room.winnerTeam ? `Team ${room.winnerTeam} wins!` : "It's a draw!"}
         </div>
       )}
@@ -266,7 +301,7 @@ export default function RoomClient({ roomId, inviteToken, user }: { roomId: stri
         onCellClick={handleCellClick}
       />
 
-      <div className="flex items-center justify-center gap-3 border-t border-neutral-900 bg-[#111] px-3 py-2 shrink-0">
+      <div className="safe-bottom flex items-center justify-center gap-3 border-t border-neutral-900 bg-[#111] px-3 py-2 shrink-0">
         <button onClick={handleClearClick} title="Clear & replay" className="h-10 w-10 rounded-full border-2 border-neutral-700 text-neutral-200">↻</button>
         {room.undoEnabled && <button onClick={handleUndoClick} title="Request undo" className="h-10 w-10 rounded-full border-2 border-neutral-700 text-neutral-200">↶</button>}
         <button onClick={() => setMuted((m) => !m)} title={muted ? "Unmute" : "Mute"} className={`h-10 w-10 rounded-full border-2 flex items-center justify-center text-lg ${muted ? "border-marko text-marko" : "border-neutral-700 text-neutral-200"}`}>{muted ? "🔇" : "🔊"}</button>

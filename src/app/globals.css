@@ -11,3 +11,33 @@ html, body {
 
 html, body { width: 100%; min-height: 100%; overscroll-behavior: none; }
 button, input, select, textarea { -webkit-tap-highlight-color: transparent; }
+
+
+/* Mobile-first interaction helpers */
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  min-width: 320px;
+}
+
+button,
+a {
+  touch-action: manipulation;
+}
+
+.safe-bottom {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+.safe-top {
+  padding-top: env(safe-area-inset-top);
+}
+
+@media (max-width: 640px) {
+  body {
+    overflow-x: hidden;
+  }
+}

@@ -20,7 +20,12 @@ export async function POST(req: Request, { params }: { params: { roomId: string 
   const userId = (session.user as any).id;
 
   const { row, col } = await req.json();
-  if (typeof row !== "number" || typeof col !== "number") {
+  if (
+    typeof row !== "number" ||
+    typeof col !== "number" ||
+    !Number.isInteger(row) ||
+    !Number.isInteger(col)
+  ) {
     return NextResponse.json({ error: "Invalid coordinates" }, { status: 400 });
   }
 
@@ -136,10 +141,26 @@ export async function POST(req: Request, { params }: { params: { roomId: string 
       turnStartedAt: result.turnStartedAt
     });
 
-    return NextResponse.json({ success: true });
+    return NextResponse.json({
+      success: true,
+      move: {
+        id: result.move.id,
+        row: result.move.row,
+        col: result.move.col,
+        team: result.move.team,
+        moveIndex: result.move.moveIndex,
+        userId
+      },
+      currentTurn: result.nextTurn,
+      gameOver: !!(result.winLine || result.isDraw),
+      winnerTeam: result.winLine ? result.member.team : null,
+      winLine: result.winLine || null,
+      isDraw: result.isDraw,
+      turnStartedAt: result.turnStartedAt
+    });
   } catch (err: any) {
     if (err instanceof ApiError) return NextResponse.json({ error: err.message }, { status: err.status });
-    if (err?.code === "P2002") return NextResponse.json({ error: "Cell already taken" }, { status: 400 });
+    if (err?.code === "P2002") return NextResponse.json({ error: "That cell was just taken by another player" }, { status: 409 });
     console.error(err);
     return NextResponse.json({ error: "Something went wrong" }, { status: 500 });
   }
