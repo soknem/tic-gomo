@@ -10,12 +10,22 @@ export async function GET() {
   if (!session?.user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const userId = (session.user as any).id;
 
+  const friendLinks = await prisma.friendship.findMany({
+    where: {
+      status: "ACCEPTED",
+      OR: [{ userAId: userId }, { userBId: userId }]
+    },
+    select: { userAId: true, userBId: true }
+  });
+  const friendIds = friendLinks.map((f) => f.userAId === userId ? f.userBId : f.userAId);
+
   const rooms = await prisma.room.findMany({
     where: {
       OR: [
         { createdById: userId },
         { members: { some: { userId } } },
-        { visibility: "PUBLIC", status: "ACTIVE" }
+        { visibility: "PUBLIC", status: "ACTIVE" },
+        { visibility: "FRIEND", status: "ACTIVE", createdById: { in: friendIds } }
       ]
     },
     include: { members: true },
@@ -67,6 +77,22 @@ export async function POST(req: Request) {
   if (rows < 10 || rows > 100 || cols < 10 || cols > 100) {
     return NextResponse.json({ error: "Board size must be between 10 and 100" }, { status: 400 });
   }
+  if (!["PUBLIC", "FRIEND", "PRIVATE"].includes(visibility)) {
+    return NextResponse.json({ error: "Invalid visibility" }, { status: 400 });
+  }
+
+  let directMatchKey: string | null = null;
+  if (directOpponentId && directOpponentId !== userId) {
+    const ids = [userId, directOpponentId].sort();
+    directMatchKey = `${ids[0]}:${ids[1]}`;
+    const existing = await prisma.room.findFirst({
+      where: {
+        directMatchKey,
+        status: "ACTIVE"
+      }
+    });
+    if (existing) return NextResponse.json({ id: existing.id, code: existing.code, reused: true });
+  }
 
   const room = await prisma.room.create({
     data: {
@@ -79,8 +105,9 @@ export async function POST(req: Request) {
       rows,
       cols,
       turnTimeLimitSeconds: turnTimeLimitSeconds && turnTimeLimitSeconds > 0 ? turnTimeLimitSeconds : null,
-      turnStartedAt: new Date(),
+      turnStartedAt: directOpponentId && directOpponentId !== userId ? new Date() : null,
       createdById: userId,
+      directMatchKey,
       members: {
         create: [
           { userId, team: (creatorTeam === "O" ? "O" : "X") as "X" | "O" },

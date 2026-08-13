@@ -74,6 +74,7 @@ model User {
 
 enum RoomVisibility {
   PUBLIC
+  FRIEND
   PRIVATE
 }
 
@@ -107,6 +108,7 @@ model Room {
   undoEnabled     Boolean   @default(true)
   turnTimeLimitSeconds Int?  // null = no time limit
   turnStartedAt        DateTime? @default(now())
+  directMatchKey        String? @unique
 
   currentTurn Team    @default(X)
   gameOver    Boolean @default(false)
@@ -157,6 +159,7 @@ model Move {
 enum PendingActionType {
   CLEAR
   UNDO
+  SWITCH_TEAM
 }
 
 model PendingAction {
@@ -167,6 +170,7 @@ model PendingAction {
   requestedByUserId String
   requestedBy User              @relation("ActionRequester", fields: [requestedByUserId], references: [id])
   requestedByTeam Team
+  targetTeam   Team?
   acceptedX   Boolean @default(false)
   acceptedO   Boolean @default(false)
   createdAt   DateTime @default(now())

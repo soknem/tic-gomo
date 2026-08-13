@@ -8,3 +8,6 @@ html, body {
   background: #0a0a0a;
   color: #fbfbfa;
 }
+
+html, body { width: 100%; min-height: 100%; overscroll-behavior: none; }
+button, input, select, textarea { -webkit-tap-highlight-color: transparent; }

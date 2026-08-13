@@ -32,11 +32,17 @@ export default function TurnTimer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [turnStartedAt, limitSeconds]);
 
-  if (!limitSeconds || remaining === null) return null;
+  if (!limitSeconds) {
+    return <div className="font-body text-[11px] font-extrabold tabular-nums text-neutral-500">∞</div>;
+  }
+
+  if (remaining === null) {
+    return <div className="font-body text-[11px] font-extrabold tabular-nums text-neutral-400">{limitSeconds}s</div>;
+  }
 
   const urgent = remaining <= 5;
   return (
-    <div className={`font-hand text-2xl tabular-nums ${urgent ? "text-marko animate-pulse" : "text-tagyellow"}`}>
+    <div className={`font-body min-w-[42px] text-center text-base font-extrabold tabular-nums ${urgent ? "text-marko animate-pulse" : "text-tagyellow"}`}>
       {remaining}s
     </div>
   );

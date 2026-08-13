@@ -4,7 +4,7 @@ export interface RoomSummary {
   id: string;
   code: string;
   name: string;
-  visibility: "PUBLIC" | "PRIVATE";
+  visibility: "PUBLIC" | "FRIEND" | "PRIVATE";
   status: "ACTIVE" | "INACTIVE";
   rows: number;
   cols: number;

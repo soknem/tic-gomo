@@ -63,7 +63,7 @@ export default function RoomCard({ room, currentUserId, onChanged }: { room: Roo
           </span>
         </div>
         <div className="flex items-center gap-2 text-sm text-neutral-400 mb-4">
-          <span className="px-2 py-0.5 rounded bg-neutral-800">{room.visibility === "PUBLIC" ? "🌐 Public" : "🔒 Private"}</span>
+          <span className="px-2 py-0.5 rounded bg-neutral-800">{room.visibility === "PUBLIC" ? "🌐 Public" : room.visibility === "FRIEND" ? "👥 Friends" : "🔒 Private"}</span>
           <span>{room.rows}×{room.cols}</span>
           <span>·</span>
           <span>{room.memberCount} players</span>

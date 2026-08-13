@@ -1,30 +1,46 @@
 import { prisma } from "./prisma";
 import { pusherServer, roomChannel, RoomEvents } from "./pusher";
 import type { Room } from "@prisma/client";
+import { SCORE_RULES } from "./gameLogic";
 
 export function isTurnExpired(room: Pick<Room, "turnTimeLimitSeconds" | "turnStartedAt" | "gameOver">): boolean {
   if (room.gameOver || !room.turnTimeLimitSeconds || !room.turnStartedAt) return false;
-  const elapsedMs = Date.now() - new Date(room.turnStartedAt).getTime();
-  return elapsedMs >= room.turnTimeLimitSeconds * 1000;
+  return Date.now() - new Date(room.turnStartedAt).getTime() >= room.turnTimeLimitSeconds * 1000;
 }
 
-/** Skips the current team's turn because their clock ran out. Idempotent-ish:
- * callers should re-check isTurnExpired right before calling this. */
+/** Server-authoritative timeout: the team whose clock expired loses the round. */
 export async function applyTurnTimeout(roomId: string) {
-  const room = await prisma.room.findUnique({ where: { id: roomId } });
-  if (!room || room.gameOver) return null;
-  if (!isTurnExpired(room)) return null;
+  const result = await prisma.$transaction(async (tx) => {
+    const room = await tx.room.findUnique({ where: { id: roomId }, include: { members: true } });
+    if (!room || room.gameOver || !isTurnExpired(room)) return null;
 
-  const nextTurn = room.currentTurn === "X" ? "O" : "X";
-  const updated = await prisma.room.update({
-    where: { id: roomId },
-    data: { currentTurn: nextTurn, turnStartedAt: new Date() }
+    const claim = await tx.room.updateMany({
+      where: { id: roomId, gameOver: false, currentTurn: room.currentTurn, turnStartedAt: room.turnStartedAt },
+      data: {
+        gameOver: true,
+        winnerTeam: room.currentTurn === "X" ? "O" : "X",
+        turnStartedAt: null
+      }
+    });
+    if (!claim.count) return null;
+
+    await Promise.all(room.members.map((m) =>
+      tx.user.update({
+        where: { id: m.userId },
+        data: m.team === room.currentTurn
+          ? { score: { increment: SCORE_RULES.LOSS }, losses: { increment: 1 } }
+          : { score: { increment: SCORE_RULES.WIN }, wins: { increment: 1 } }
+      })
+    ));
+
+    return { skippedTeam: room.currentTurn, winnerTeam: room.currentTurn === "X" ? "O" : "X" };
   });
 
+  if (!result) return null;
   await pusherServer.trigger(roomChannel(roomId), RoomEvents.TURN_TIMEOUT, {
-    skippedTeam: room.currentTurn,
-    nextTurn
+    skippedTeam: result.skippedTeam,
+    winnerTeam: result.winnerTeam,
+    gameOver: true
   });
-
-  return updated;
+  return result;
 }

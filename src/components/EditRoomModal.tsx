@@ -8,7 +8,7 @@ export default function EditRoomModal({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [name, setName] = useState("");
-  const [visibility, setVisibility] = useState<"PUBLIC" | "PRIVATE">("PUBLIC");
+  const [visibility, setVisibility] = useState<"PUBLIC" | "FRIEND" | "PRIVATE">("PUBLIC");
   const [clearMode, setClearMode] = useState<"BOTH_TEAMS" | "EITHER_TEAM">("BOTH_TEAMS");
   const [undoEnabled, setUndoEnabled] = useState(true);
   const [turnTimeLimitSeconds, setTurnTimeLimitSeconds] = useState<number | null>(null);
@@ -49,16 +49,16 @@ export default function EditRoomModal({
 
             <label className="block text-sm text-neutral-400 mb-1">Visibility</label>
             <div className="flex gap-2 mb-4">
-              {(["PUBLIC", "PRIVATE"] as const).map((v) => (
+              {(["PUBLIC", "FRIEND", "PRIVATE"] as const).map((v) => (
                 <button key={v} onClick={() => setVisibility(v)} className={`flex-1 py-2 rounded-lg text-sm font-semibold border ${visibility === v ? "bg-tagyellow text-black border-tagyellow" : "border-neutral-700 text-neutral-300"}`}>
-                  {v === "PUBLIC" ? "🌐 Public" : "🔒 Private"}
+                  {v === "PUBLIC" ? "🌐 Public" : v === "FRIEND" ? "👥 Friends" : "🔒 Private"}
                 </button>
               ))}
             </div>
 
             <label className="block text-sm text-neutral-400 mb-1">Time limit per move</label>
             <div className="flex gap-2 mb-4 flex-wrap">
-              {[{ label: "No limit", value: null }, { label: "10s", value: 10 }, { label: "30s", value: 30 }, { label: "60s", value: 60 }].map((opt) => (
+              {[{ label: "No limit", value: null }, { label: "10s", value: 10 }, { label: "30s", value: 30 }, { label: "45s", value: 45 }, { label: "60s", value: 60 }, { label: "90s", value: 90 }].map((opt) => (
                 <button key={opt.label} onClick={() => setTurnTimeLimitSeconds(opt.value)} className={`px-3 py-2 rounded-lg text-xs font-semibold border ${turnTimeLimitSeconds === opt.value ? "bg-tagyellow text-black border-tagyellow" : "border-neutral-700 text-neutral-300"}`}>
                   {opt.label}
                 </button>

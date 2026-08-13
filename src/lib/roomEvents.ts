@@ -12,7 +12,9 @@ export const RoomEvents = {
   TEAM_CHANGED: "team-changed",
   MEMBER_JOINED: "member-joined",
   ROOM_UPDATED: "room-updated",
-  TURN_TIMEOUT: "turn-timeout"
+  TURN_TIMEOUT: "turn-timeout",
+  TEAM_SWITCH_REQUESTED: "team-switch-requested",
+  TEAM_SWITCH_UPDATED: "team-switch-updated"
 } as const;
 
 export function roomChannel(roomId: string) {

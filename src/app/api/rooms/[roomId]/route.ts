@@ -15,7 +15,7 @@ export async function GET(req: Request, { params }: { params: { roomId: string }
       members: { include: { user: { select: { id: true, name: true, nickname: true, image: true } } } },
       moves: { orderBy: { moveIndex: "asc" } },
       createdBy: { select: { id: true, name: true, nickname: true, image: true } },
-      pendingActions: { orderBy: { createdAt: "desc" }, take: 1 }
+      pendingActions: { orderBy: { createdAt: "desc" }, take: 10 }
     }
   });
 
@@ -52,6 +52,13 @@ export async function PATCH(req: Request, { params }: { params: { roomId: string
   const data: Record<string, any> = {};
   for (const key of Object.keys(body)) {
     if (allowed[key]) data[key] = body[key];
+  }
+
+  if (Object.prototype.hasOwnProperty.call(data, "turnTimeLimitSeconds")) {
+    const members = await prisma.roomMember.findMany({ where: { roomId: params.roomId }, select: { team: true } });
+    const bothTeamsPresent = members.some((m) => m.team === "X") && members.some((m) => m.team === "O");
+    if (data.turnTimeLimitSeconds && bothTeamsPresent && !room.gameOver && !room.turnStartedAt) data.turnStartedAt = new Date();
+    if (!data.turnTimeLimitSeconds) data.turnStartedAt = null;
   }
 
   const updated = await prisma.room.update({ where: { id: params.roomId }, data });
