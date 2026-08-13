@@ -29,6 +29,7 @@ export default function RoomClient({ roomId, inviteToken, user }: { roomId: stri
   const [clearPending, setClearPending] = useState<any>(null);
   const [undoPending, setUndoPending] = useState<any>(null);
   const [switchPending, setSwitchPending] = useState<any>(null);
+  const [deletePending, setDeletePending] = useState(false);
   const celebratedRef = useRef(false);
   const audioCtxRef = useRef<AudioContext | null>(null);
 
@@ -205,13 +206,31 @@ export default function RoomClient({ roomId, inviteToken, user }: { roomId: stri
         { label: "✏️ Edit room", onClick: () => setShowEdit(true) },
         { label: "↔️ Resize board", onClick: () => setShowResize(true) },
         { label: room.status === "ACTIVE" ? "⏸ Deactivate room" : "▶️ Activate room", onClick: () => fetch(`/api/rooms/${roomId}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: room.status === "ACTIVE" ? "INACTIVE" : "ACTIVE" }) }).then(() => { setToast(room.status === "ACTIVE" ? "Room deactivated" : "Room activated"); load(); }) },
-        { label: "🗑 Delete room", danger: true, onClick: async () => { if (window.confirm("Delete this room permanently?")) { await fetch(`/api/rooms/${roomId}`, { method: "DELETE" }); window.location.href = "/home"; } } }
+        { label: "🗑 Delete room", danger: true, onClick: () => setDeletePending(true) }
       ]
     : [{ label: "↔️ Resize board", onClick: () => setShowResize(true) }];
 
   return (
     <div className="h-dvh flex flex-col bg-[#111] overflow-hidden">
-      <Toast message={toast} onClose={() => setToast("")} />
+      <Toast
+        message={deletePending ? "Delete this room permanently? This cannot be undone." : toast}
+        onClose={() => deletePending ? setDeletePending(false) : setToast("")}
+        secondaryLabel={deletePending ? "Cancel" : undefined}
+        onSecondary={deletePending ? () => setDeletePending(false) : undefined}
+        actionLabel={deletePending ? "Delete" : undefined}
+        onAction={deletePending ? async () => {
+          const res = await fetch(`/api/rooms/${roomId}`, { method: "DELETE" });
+          if (!res.ok) {
+            const d = await res.json().catch(() => ({}));
+            setDeletePending(false);
+            setToast(d.error || "Could not delete room");
+            return;
+          }
+          setDeletePending(false);
+          setToast("Room deleted");
+          window.setTimeout(() => { window.location.href = "/home"; }, 800);
+        } : undefined}
+      />
 
       <header className="flex items-center justify-between gap-2 px-3 py-2 border-b border-neutral-900 shrink-0">
         <Link href="/home" className="text-neutral-400 text-sm shrink-0">←</Link>

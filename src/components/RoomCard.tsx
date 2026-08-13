@@ -6,10 +6,13 @@ import type { RoomSummary } from "@/types";
 import DropdownMenu from "./DropdownMenu";
 import ShareRoomModal from "./ShareRoomModal";
 import EditRoomModal from "./EditRoomModal";
+import Toast from "./Toast";
 
 export default function RoomCard({ room, currentUserId, onChanged }: { room: RoomSummary; currentUserId: string; onChanged: () => void }) {
   const [showShare, setShowShare] = useState(false);
   const [showEdit, setShowEdit] = useState(false);
+  const [toast, setToast] = useState("");
+  const [deletePending, setDeletePending] = useState(false);
   const router = useRouter();
   const isCreator = room.createdById === currentUserId;
 
@@ -31,9 +34,20 @@ export default function RoomCard({ room, currentUserId, onChanged }: { room: Roo
     onChanged();
   }
 
-  async function handleDelete() {
-    if (!confirm(`Delete "${room.name}" permanently? This can't be undone.`)) return;
-    await fetch(`/api/rooms/${room.id}`, { method: "DELETE" });
+  function handleDelete() {
+    setDeletePending(true);
+  }
+
+  async function confirmDelete() {
+    const res = await fetch(`/api/rooms/${room.id}`, { method: "DELETE" });
+    if (!res.ok) {
+      const d = await res.json().catch(() => ({}));
+      setDeletePending(false);
+      setToast(d.error || "Could not delete room");
+      return;
+    }
+    setDeletePending(false);
+    setToast("Room deleted");
     onChanged();
   }
 
@@ -77,6 +91,14 @@ export default function RoomCard({ room, currentUserId, onChanged }: { room: Roo
 
       {showShare && <ShareRoomModal roomId={room.id} onClose={() => setShowShare(false)} />}
       {showEdit && <EditRoomModal roomId={room.id} onClose={() => setShowEdit(false)} onSaved={onChanged} />}
+      <Toast
+        message={deletePending ? `Delete "${room.name}" permanently?` : toast}
+        onClose={() => deletePending ? setDeletePending(false) : setToast("")}
+        secondaryLabel={deletePending ? "Cancel" : undefined}
+        onSecondary={deletePending ? () => setDeletePending(false) : undefined}
+        actionLabel={deletePending ? "Delete" : undefined}
+        onAction={deletePending ? confirmDelete : undefined}
+      />
     </div>
   );
 }
