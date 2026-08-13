@@ -1,0 +1,199 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")     // Supabase: pooled connection (port 6543, pgbouncer)
+  directUrl = env("DIRECT_URL")       // Supabase: direct connection (port 5432), used for migrations
+}
+
+// ---------- NextAuth required models ----------
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+// ---------- App models ----------
+
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  nickname      String?   @unique
+  email         String?   @unique
+  emailVerified DateTime?
+  image         String?
+  passwordHash  String?   // set when the user registered with email+password; null for OAuth-only users
+  score         Int       @default(0)
+  wins          Int       @default(0)
+  losses        Int       @default(0)
+  draws         Int       @default(0)
+  createdAt     DateTime  @default(now())
+
+  accounts    Account[]
+  sessions    Session[]
+  roomsOwned  Room[]       @relation("RoomCreator")
+  memberships RoomMember[]
+  moves       Move[]
+  pendingActionsRequested PendingAction[] @relation("ActionRequester")
+
+  friendshipsInitiated Friendship[] @relation("UserA")
+  friendshipsReceived  Friendship[] @relation("UserB")
+}
+
+enum RoomVisibility {
+  PUBLIC
+  PRIVATE
+}
+
+enum RoomStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum Team {
+  X
+  O
+}
+
+enum ClearMode {
+  BOTH_TEAMS
+  EITHER_TEAM
+}
+
+model Room {
+  id          String         @id @default(cuid())
+  code        String         @unique
+  name        String
+  visibility  RoomVisibility @default(PUBLIC)
+  status      RoomStatus     @default(ACTIVE)
+
+  rows Int @default(30)
+  cols Int @default(30)
+
+  strictPlacement Boolean   @default(false)
+  clearMode       ClearMode @default(BOTH_TEAMS)
+  undoEnabled     Boolean   @default(true)
+  turnTimeLimitSeconds Int?  // null = no time limit
+  turnStartedAt        DateTime? @default(now())
+
+  currentTurn Team    @default(X)
+  gameOver    Boolean @default(false)
+  winnerTeam  Team?
+  winLine     Json?
+
+  undosUsedX Int @default(0)
+  undosUsedO Int @default(0)
+
+  createdById String
+  createdBy   User   @relation("RoomCreator", fields: [createdById], references: [id])
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  members        RoomMember[]
+  moves          Move[]
+  pendingActions PendingAction[]
+  invites        RoomInvite[]
+}
+
+model RoomMember {
+  id       String   @id @default(cuid())
+  roomId   String
+  room     Room     @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  userId   String
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  team     Team
+  joinedAt DateTime @default(now())
+
+  @@unique([roomId, userId])
+}
+
+model Move {
+  id        String   @id @default(cuid())
+  roomId    String
+  room      Room     @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  team      Team
+  row       Int
+  col       Int
+  moveIndex Int
+  createdAt DateTime @default(now())
+
+  @@unique([roomId, row, col])
+}
+
+enum PendingActionType {
+  CLEAR
+  UNDO
+}
+
+model PendingAction {
+  id          String            @id @default(cuid())
+  roomId      String
+  room        Room              @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  type        PendingActionType
+  requestedByUserId String
+  requestedBy User              @relation("ActionRequester", fields: [requestedByUserId], references: [id])
+  requestedByTeam Team
+  acceptedX   Boolean @default(false)
+  acceptedO   Boolean @default(false)
+  createdAt   DateTime @default(now())
+}
+
+model RoomInvite {
+  id        String   @id @default(cuid())
+  roomId    String
+  room      Room     @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  token     String   @unique
+  team      Team?
+  createdAt DateTime @default(now())
+}
+
+enum FriendStatus {
+  PENDING
+  ACCEPTED
+}
+
+model Friendship {
+  id        String       @id @default(cuid())
+  userAId   String
+  userA     User         @relation("UserA", fields: [userAId], references: [id], onDelete: Cascade)
+  userBId   String
+  userB     User         @relation("UserB", fields: [userBId], references: [id], onDelete: Cascade)
+  status    FriendStatus @default(PENDING)
+  createdAt DateTime     @default(now())
+
+  @@unique([userAId, userBId])
+}
